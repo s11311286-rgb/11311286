@@ -1,0 +1,759 @@
+<title>街頭擂台</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Noto+Sans+TC:wght@500;700;900&display=swap">
+<style>
+/* Layout: one 16:9 arcade cabinet screen, control legend and touch pad below it. Single dark look by choice. */
+:root {
+  --bg: #0e1021;
+  --panel: #171b33;
+  --line: #2a3057;
+  --ink: #f3ecdd;
+  --muted: #98a0c0;
+  --red: #e5432f;
+  --teal: #22b8aa;
+  --gold: #f4c24f;
+  --font-ui: 'Noto Sans TC', system-ui, sans-serif;
+  --font-num: 'Chakra Petch', 'Noto Sans TC', sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.6;
+  padding-block: 20px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 960px; margin: 0 auto; display: grid; gap: 20px; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+h1 { font-weight: 900; font-size: 1.6rem; margin: 0; letter-spacing: .08em; text-wrap: balance; }
+.sub { color: var(--muted); font-size: .9rem; margin: 0; }
+.stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border: 2px solid var(--line); border-radius: 6px; overflow: hidden; }
+canvas { display: block; width: 100%; height: 100%; }
+.overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 9, 22, .72); padding: 12px; }
+.overlay[hidden] { display: none; }
+.menu { text-align: center; display: grid; gap: 12px; justify-items: center; max-width: 100%; }
+.menu h2 { margin: 0; font-size: clamp(1.8rem, 6vw, 3.2rem); font-weight: 900; letter-spacing: .12em; color: var(--gold); text-shadow: 0 3px 0 #7b2a1c; }
+.menu p { margin: 0; color: var(--muted); font-size: clamp(.78rem, 2vw, .95rem); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+button { font: inherit; font-weight: 700; color: var(--ink); background: var(--panel); border: 2px solid var(--line); border-radius: 4px; padding: 8px 16px; cursor: pointer; }
+button:hover { border-color: var(--gold); }
+button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+button.go { background: var(--red); border-color: #ff7a63; }
+button.go2 { background: #17847a; border-color: var(--teal); }
+.label { font-family: var(--font-num); font-size: .72rem; letter-spacing: .14em; color: var(--muted); text-transform: uppercase; }
+.keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.keys section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; min-width: 0; }
+.keys h3 { margin: 0 0 8px; font-size: 1rem; display: flex; align-items: center; gap: 8px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
+dt { font-family: var(--font-num); font-weight: 600; color: var(--gold); white-space: nowrap; }
+dd { margin: 0; color: var(--ink); min-width: 0; }
+.moves { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; color: var(--muted); font-size: .9rem; }
+.moves b { color: var(--ink); }
+.touch { display: none; justify-content: space-between; gap: 16px; user-select: none; -webkit-user-select: none; touch-action: none; }
+@media (pointer: coarse) { .touch { display: flex; } }
+.pad { display: grid; gap: 8px; }
+.pad.dir { grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 56px); }
+.pad.act { grid-template-columns: repeat(2, 64px); grid-template-rows: repeat(2, 64px); }
+.pad button { padding: 0; font-size: 1.05rem; touch-action: none; }
+.pad button.on { background: var(--gold); color: #1a1a1a; }
+.dir .u { grid-column: 2; grid-row: 1; }
+.dir .l { grid-column: 1; grid-row: 2; }
+.dir .d { grid-column: 2; grid-row: 2; }
+.dir .r { grid-column: 3; grid-row: 2; }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.tools button { padding: 4px 12px; font-size: .85rem; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+<main class="wrap">
+  <header>
+    <h1>街頭擂台</h1>
+    <p class="sub">雙人同機或挑戰電腦，三戰兩勝</p>
+  </header>
+
+  <div class="stage" id="stage">
+    <canvas id="c" width="960" height="540" aria-label="格鬥遊戲畫面"></canvas>
+    <div class="overlay" id="overlay">
+      <div class="menu" id="menuBox"></div>
+    </div>
+  </div>
+
+  <div class="touch" id="touch" aria-label="觸控按鈕">
+    <div class="pad dir">
+      <button class="u" data-k="KeyW">▲</button>
+      <button class="l" data-k="KeyA">◀</button>
+      <button class="d" data-k="KeyS">▼</button>
+      <button class="r" data-k="KeyD">▶</button>
+    </div>
+    <div class="pad act">
+      <button data-k="KeyJ">拳</button>
+      <button data-k="KeyK">腳</button>
+      <button data-k="KeyU">氣彈</button>
+    </div>
+  </div>
+
+  <div class="tools">
+    <button id="muteBtn">音效：開</button>
+    <button id="pauseBtn">暫停</button>
+    <button id="menuBtn">回主選單</button>
+  </div>
+
+  <div class="keys">
+    <section>
+      <h3><span class="dot" style="background:var(--red)"></span>玩家一　虎牙</h3>
+      <dl>
+        <dt>A / D</dt><dd>左右移動（按住後方即防禦）</dd>
+        <dt>W</dt><dd>跳躍</dd>
+        <dt>S</dt><dd>蹲下</dd>
+        <dt>J</dt><dd>拳（命中後連按 J J J）</dd>
+        <dt>K</dt><dd>腳</dd>
+        <dt>U</dt><dd>氣彈（也可用 ↓ → ＋ 拳）</dd>
+      </dl>
+    </section>
+    <section>
+      <h3><span class="dot" style="background:var(--teal)"></span>玩家二　青鸞</h3>
+      <dl>
+        <dt>← →</dt><dd>左右移動（按住後方即防禦）</dd>
+        <dt>↑</dt><dd>跳躍</dd>
+        <dt>↓</dt><dd>蹲下</dd>
+        <dt>,</dt><dd>拳（命中後連按 , , ,）</dd>
+        <dt>.</dt><dd>腳</dd>
+        <dt>'</dt><dd>氣彈（也可用 ↓ → ＋ 拳）</dd>
+      </dl>
+    </section>
+  </div>
+
+  <p class="moves"><b>招式提示：</b>拳命中或被防住後可以連按拳：拳、拳、拳是三連擊，第三下擊飛；拳、拳之後改按腳是迴旋踢，同樣擊飛；蹲下加拳是對空升龍拳；蹲下加腳是下段掃腿，只能蹲著防禦；跳躍中按拳或腳是空中攻擊；連續命中有連擊加成但傷害遞減。單人模式下方向鍵和 WASD 都能操作玩家一。P 或 Esc 暫停。</p>
+</main>
+
+<script>
+(() => {
+'use strict';
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = 960, H = 540, GROUND = 452, GRAV = 0.82, SL = 48, SR = 912;
+const FONT_UI = "'Noto Sans TC', sans-serif", FONT_NUM = "'Chakra Petch', sans-serif";
+
+let mode = 1, diff = 1, frame = 0, phase = 'menu', phaseT = 0, round = 1;
+let timer = 99, tickSec = 0, hitstop = 0, shake = 0, paused = false, muted = false;
+let F = [], projectiles = [], sparks = [], lastWinner = null, roundMsg = '';
+const down = new Set(), just = new Set();
+
+/* ---------- attack data ---------- */
+const ATK = {
+  punch:  { st: 4,  ac: 3,  rc: 9,  dmg: 6,  reach: 62, y0: -116, y1: -86,  stun: 13, bstun: 8,  kb: 3,  type: 'mid', chain: { p: 'punch2' } },
+  kick:   { st: 6,  ac: 4,  rc: 13, dmg: 9,  reach: 82, y0: -96,  y1: -58,  stun: 17, bstun: 11, kb: 4,  type: 'mid' },
+  punch2: { st: 3,  ac: 3,  rc: 10, dmg: 6,  reach: 66, y0: -116, y1: -86,  stun: 14, bstun: 8,  kb: 3,  type: 'mid', chain: { p: 'punch3', k: 'spin' } },
+  punch3: { st: 5,  ac: 4,  rc: 18, dmg: 10, reach: 74, y0: -122, y1: -82,  stun: 24, bstun: 13, kb: 8,  type: 'mid', launch: true, lunge: 2 },
+  spin:   { st: 6,  ac: 4,  rc: 20, dmg: 12, reach: 88, y0: -112, y1: -70,  stun: 26, bstun: 14, kb: 9,  type: 'mid', launch: true },
+  cpunch: { st: 5,  ac: 5,  rc: 13, dmg: 8,  reach: 56, y0: -150, y1: -60,  stun: 20, bstun: 9,  kb: 3,  type: 'mid' },
+  ckick:  { st: 6,  ac: 4,  rc: 15, dmg: 7,  reach: 88, y0: -24,  y1: 0,    stun: 17, bstun: 10, kb: 4,  type: 'low' },
+  apunch: { st: 3,  ac: 999, rc: 0, dmg: 7,  reach: 52, y0: -86,  y1: -20,  stun: 15, bstun: 10, kb: 3,  type: 'high', air: true },
+  akick:  { st: 4,  ac: 999, rc: 0, dmg: 9,  reach: 68, y0: -76,  y1: -4,   stun: 18, bstun: 11, kb: 4,  type: 'high', air: true },
+  fire:   { st: 14, ac: 0,   rc: 22, fire: true }
+};
+const FIRE = { dmg: 10, stun: 19, bstun: 12, kb: 5, type: 'mid' };
+
+/* ---------- audio ---------- */
+let actx = null;
+function beep(freq, dur, type, vol, slide) {
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+    o.type = type || 'square'; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    g.gain.setValueAtTime(vol || 0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur);
+  } catch (e) {}
+}
+const sfx = {
+  hit: () => { beep(180, .12, 'sawtooth', .07, -120); beep(520, .05, 'square', .04, -300); },
+  heavy: () => { beep(110, .25, 'sawtooth', .09, -70); beep(300, .1, 'square', .05, -200); },
+  block: () => beep(700, .06, 'triangle', .06, -200),
+  whoosh: () => beep(400, .08, 'sine', .025, -250),
+  fire: () => beep(300, .3, 'sawtooth', .05, 500),
+  ko: () => { beep(200, .6, 'sawtooth', .08, -150); },
+  bell: () => beep(880, .3, 'triangle', .06, 0)
+};
+
+/* ---------- input ---------- */
+const MAP = [
+  { l: 'KeyA', r: 'KeyD', u: 'KeyW', d: 'KeyS', p: 'KeyJ', k: 'KeyK', s: 'KeyU' },
+  { l: 'ArrowLeft', r: 'ArrowRight', u: 'ArrowUp', d: 'ArrowDown', p: 'Comma', k: 'Period', s: 'Quote' }
+];
+const blank = () => ({ l: false, r: false, u: false, d: false, jl: false, jr: false, jd: false, p: false, k: false, s: false });
+function readInput(i) {
+  const m = MAP[i], dn = c => down.has(c), jp = c => just.has(c);
+  return { l: dn(m.l), r: dn(m.r), u: dn(m.u), d: dn(m.d), jl: jp(m.l), jr: jp(m.r), jd: jp(m.d), p: jp(m.p), k: jp(m.k), s: jp(m.s) };
+}
+const merge = (a, b) => { const o = {}; for (const k in a) o[k] = a[k] || b[k]; return o; };
+const GAMEKEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Comma', 'Period', 'Slash', 'Quote', 'Space']);
+addEventListener('keydown', e => {
+  if (GAMEKEYS.has(e.code) && phase !== 'menu') e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === 'KeyP' || e.code === 'Escape') { togglePause(); return; }
+  if (e.code === 'Enter' && phase === 'matchover') { startMatch(mode, diff); return; }
+  down.add(e.code); just.add(e.code);
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('blur', () => down.clear());
+
+document.querySelectorAll('#touch button').forEach(b => {
+  const k = b.dataset.k;
+  const on = e => { e.preventDefault(); down.add(k); just.add(k); b.classList.add('on'); };
+  const off = e => { e.preventDefault(); down.delete(k); b.classList.remove('on'); };
+  b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off);
+  b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+});
+
+/* ---------- fighters ---------- */
+function mk(i) {
+  return {
+    i, name: i ? '青鸞' : '虎牙', gi: i ? '#1f9d92' : '#d6382a', giDark: i ? '#16766d' : '#a42a1f',
+    pants: i ? '#23283f' : '#2b2e44', belt: i ? '#f4c24f' : '#f3ecdd', hair: '#15121a', skin: '#e9b98a',
+    x: 0, y: GROUND, vx: 0, vy: 0, face: 1, hp: 100, lag: 100, wins: 0, state: 'idle', t: 0, atk: null,
+    hitDone: false, crouch: false, guard: false, stun: 0, downT: -99, qcfT: -99, combo: 0, comboT: 0,
+    koT: 0, bounced: false, fireAlive: false, walk: 0
+  };
+}
+function resetRound() {
+  F.forEach((f, i) => {
+    Object.assign(f, { x: i ? 630 : 330, y: GROUND, vx: 0, vy: 0, face: i ? -1 : 1, hp: 100, lag: 100, state: 'idle', t: 0, atk: null,
+      hitDone: false, crouch: false, guard: false, combo: 0, comboT: 0, koT: 0, bounced: false, fireAlive: false, qcfT: -99, downT: -99 });
+  });
+  projectiles = []; sparks = []; timer = 99; tickSec = 0; hitstop = 0; shake = 0;
+  phase = 'intro'; phaseT = 0; just.clear();
+}
+function startMatch(m, d) {
+  mode = m; diff = d; F = [mk(0), mk(1)]; round = 1; paused = false;
+  document.getElementById('overlay').hidden = true;
+  resetRound();
+}
+function startAtk(f, key) {
+  f.state = 'attack'; f.atk = ATK[key]; f.key = key; f.t = 0; f.hitDone = false;
+  if (!f.atk.air) f.vx = 0;
+  if (!f.atk.fire) sfx.whoosh();
+}
+function endAtk(f) { f.state = 'idle'; f.t = 0; f.atk = null; }
+
+function hurt(o) { return { l: o.x - 24, r: o.x + 24, t: o.y - (o.y < GROUND - 1 ? 120 : (o.crouch ? 82 : 135)), b: o.y }; }
+
+function tryHit(f, o, a) {
+  if (o.state === 'ko' || o.state === 'win') return;
+  const x2 = f.x + f.face * a.reach, xl = Math.min(f.x, x2), xr = Math.max(f.x, x2);
+  const yt = f.y + a.y0, yb = f.y + a.y1, h = hurt(o);
+  if (xr > h.l && xl < h.r && yb > h.t && yt < h.b) resolve(f, o, a, true, (yt + yb) / 2);
+}
+
+function resolve(f, o, a, melee, sy) {
+  const dir = o.x >= f.x ? 1 : -1;
+  const guarding = o.guard && o.y >= GROUND - 1 && (o.state === 'idle' || o.state === 'block');
+  const blockOK = guarding && !(a.type === 'low' && !o.crouch);
+  const sx = o.x - dir * 14;
+  if (melee) f.hitDone = true;
+  if (blockOK) {
+    o.state = 'block'; o.t = 0; o.stun = a.bstun; o.vx = dir * a.kb * 0.9; o.hp = Math.max(1, o.hp - 1);
+    if (melee && f.y >= GROUND) f.vx = -dir * 1.6;
+    hitstop = 3; sparks.push({ x: sx, y: sy, t: 0, block: true }); sfx.block();
+    return;
+  }
+  if (o.state === 'hit') f.combo++; else f.combo = 1;
+  f.comboT = 80;
+  const dmg = Math.max(1, Math.round(a.dmg * Math.max(0.5, 1 - 0.08 * (f.combo - 1))));
+  o.hp -= dmg; o.state = 'hit'; o.t = 0; o.stun = a.stun; o.atk = null; o.crouch = false; o.guard = false;
+  o.vx = dir * a.kb;
+  if (a.launch) { o.vy = -9; o.vx = dir * a.kb * 0.7; }
+  hitstop = a.launch ? 8 : 5; shake = a.launch ? 9 : 4;
+  sparks.push({ x: sx, y: sy, t: 0, big: !!a.launch });
+  a.launch ? sfx.heavy() : sfx.hit();
+  if (o.hp <= 0) {
+    o.hp = 0; o.state = 'ko'; o.koT = 0; o.vy = -11; o.vx = dir * 5.5; hitstop = 14; shake = 12;
+  }
+}
+
+function update(f, o, inp) {
+  f.t++;
+  if (f.comboT > 0) f.comboT--; else f.combo = 0;
+  if (inp.jd) f.downT = frame;
+  if ((f.face === 1 ? inp.jr : inp.jl) && frame - f.downT < 24) f.qcfT = frame;
+  const grounded = f.y >= GROUND;
+  const st = f.state;
+  if (st === 'idle') {
+    f.guard = false;
+    if (grounded) {
+      f.face = o.x >= f.x ? 1 : -1;
+      const dir = (inp.r ? 1 : 0) - (inp.l ? 1 : 0);
+      f.crouch = inp.d;
+      f.guard = dir === -f.face;
+      f.vx = f.crouch ? 0 : dir * (dir === f.face ? 3.6 : 2.7);
+      f.walk = dir;
+      if (inp.s || (inp.p && frame - f.qcfT < 24)) { if (!f.fireAlive) startAtk(f, 'fire'); f.qcfT = -99; }
+      else if (inp.p) startAtk(f, f.crouch ? 'cpunch' : 'punch');
+      else if (inp.k) startAtk(f, f.crouch ? 'ckick' : 'kick');
+      else if (inp.u && !f.crouch) { f.vy = -16.5; f.vx = dir * 4.4; }
+    } else {
+      if (inp.p) startAtk(f, 'apunch'); else if (inp.k) startAtk(f, 'akick');
+    }
+  } else if (st === 'attack') {
+    const a = f.atk;
+    if (a.fire) {
+      f.vx = 0;
+      if (f.t === a.st) {
+        projectiles.push({ x: f.x + f.face * 44, y: f.y - 88, vx: f.face * 8.5, owner: f, alive: true, age: 0 });
+        sfx.fire();
+      }
+      if (f.t >= a.st + a.rc) endAtk(f);
+    } else if (a.air) {
+      if (f.t >= a.st && !f.hitDone) tryHit(f, o, a);
+    } else {
+      if (f.t >= a.st && f.t < a.st + a.ac && !f.hitDone) tryHit(f, o, a);
+      f.vx = a.lunge && f.t < a.st + a.ac ? f.face * a.lunge : 0;
+      if (a.chain && f.hitDone && f.t >= a.st) {
+        const nx = (inp.p && a.chain.p) || (inp.k && a.chain.k);
+        if (nx) startAtk(f, nx);
+      }
+      if (f.t >= a.st + a.ac + a.rc) endAtk(f);
+    }
+  } else if (st === 'hit' || st === 'block') {
+    if (f.t >= f.stun && grounded) { f.state = 'idle'; f.t = 0; }
+  } else if (st === 'ko') {
+    f.koT++;
+  }
+  /* physics */
+  f.x += f.vx; f.x = Math.max(SL, Math.min(SR, f.x));
+  if (f.y < GROUND || f.vy < 0) {
+    f.vy += GRAV; f.y += f.vy;
+    if (f.y >= GROUND) {
+      f.y = GROUND; f.vy = 0;
+      if (f.state === 'idle') f.vx = 0;
+      if (f.state === 'attack' && f.atk.air) endAtk(f);
+      if (f.state === 'ko' && !f.bounced) { f.bounced = true; f.vy = -4; shake = 6; }
+    }
+  } else if (f.state === 'hit' || f.state === 'block') f.vx *= 0.86;
+  else if (f.state === 'ko') f.vx *= 0.9;
+}
+
+function pushApart() {
+  const a = F[0], b = F[1];
+  if (a.y < GROUND - 60 || b.y < GROUND - 60) return;
+  const dx = b.x - a.x, min = 48;
+  if (Math.abs(dx) < min) {
+    const s = dx >= 0 ? 1 : -1, over = (min - Math.abs(dx)) / 2;
+    a.x -= s * over; b.x += s * over;
+    if (a.x < SL) { b.x += SL - a.x; a.x = SL; }
+    if (a.x > SR) { b.x -= a.x - SR; a.x = SR; }
+    if (b.x < SL) { a.x += SL - b.x; b.x = SL; }
+    if (b.x > SR) { a.x -= b.x - SR; b.x = SR; }
+  }
+}
+
+function updateProjectiles() {
+  for (const p of projectiles) {
+    if (!p.alive) continue;
+    p.x += p.vx; p.age++;
+    if (p.x < -40 || p.x > W + 40) { p.alive = false; continue; }
+    const o = p.owner === F[0] ? F[1] : F[0];
+    if (o.state !== 'ko' && o.state !== 'win') {
+      const h = hurt(o);
+      if (p.x + 20 > h.l && p.x - 20 < h.r && p.y + 20 > h.t && p.y - 20 < h.b) {
+        p.alive = false; resolve(p.owner, o, FIRE, false, p.y);
+      }
+    }
+  }
+  const al = projectiles.filter(p => p.alive);
+  if (al.length === 2 && al[0].owner !== al[1].owner && Math.abs(al[0].x - al[1].x) < 40) {
+    al.forEach(p => p.alive = false);
+    sparks.push({ x: (al[0].x + al[1].x) / 2, y: al[0].y, t: 0, block: true });
+    sfx.block();
+  }
+  projectiles = projectiles.filter(p => p.alive);
+  F.forEach(f => f.fireAlive = projectiles.some(p => p.owner === f));
+}
+
+/* ---------- CPU ---------- */
+const ai = { t: 0, plan: 'wait', guard: 0, low: false, pend: null };
+const DIFF = [{ react: .35, wait: 34, agg: .5 }, { react: .6, wait: 22, agg: .75 }, { react: .88, wait: 12, agg: 1 }];
+function aiInput(f, o) {
+  const D = DIFF[diff], inp = blank();
+  const dist = Math.abs(o.x - f.x), tw = o.x >= f.x ? 1 : -1;
+  const mv = d => { if (d > 0) inp.r = true; else if (d < 0) inp.l = true; };
+  if (f.state === 'ko' || f.state === 'win') return inp;
+  if (f.state === 'attack' && f.atk.chain) {
+    if (f.hitDone && Math.random() < D.react * 0.4) { if (f.key === 'punch2' && Math.random() < .4) inp.k = true; else inp.p = true; }
+    return inp;
+  }
+  if (o.state === 'attack' && o.t === 1 && dist < 170 && !o.atk.fire && Math.random() < D.react) {
+    ai.guard = o.atk.st + Math.min(o.atk.ac, 8) + 6; ai.low = o.atk.type === 'low';
+  }
+  const fb = projectiles.find(p => p.alive && p.owner === o && Math.abs(p.x - f.x) < 240 && Math.abs(p.x - f.x) > 60);
+  if (fb && ai.guard <= 0 && Math.random() < D.react * 0.05) {
+    if (Math.random() < .5) { ai.guard = 40; ai.low = false; } else ai.pend = 'jump';
+  }
+  if (ai.guard > 0) { ai.guard--; mv(-tw); if (ai.low) inp.d = true; return inp; }
+  if (ai.pend === 'jump') { ai.pend = null; inp.u = true; mv(tw); return inp; }
+  ai.t--;
+  if (ai.t <= 0) {
+    const r = Math.random(); ai.t = D.wait + Math.floor(Math.random() * 20);
+    if (o.y < GROUND - 50 && dist < 150 && r < .7) ai.plan = 'anti';
+    else if (dist > 320) ai.plan = r < .55 ? 'approach' : r < .8 ? 'fire' : 'jumpin';
+    else if (dist > 150) ai.plan = r < .5 * D.agg + .15 ? 'approach' : r < .75 ? 'poke' : r < .85 ? 'fire' : 'wait';
+    else ai.plan = r < .22 ? 'punch' : r < .40 ? 'kick' : r < .50 ? 'chain' : r < .62 ? 'ckick' : r < .72 ? 'back' : r < .82 ? 'block' : 'wait';
+  }
+  const melee = (k) => { if (dist > 105) { mv(tw); return; } inp[k[0]] = true; if (k[1]) inp.d = true; ai.plan = 'wait'; ai.t = Math.max(8, D.wait * .6); };
+  switch (ai.plan) {
+    case 'approach': if (dist > 110) mv(tw); else ai.t = 0; break;
+    case 'fire': inp.s = true; ai.plan = 'wait'; ai.t = 40; break;
+    case 'jumpin': inp.u = true; mv(tw); ai.plan = 'wait'; ai.t = 30; break;
+    case 'poke': melee(['k']); break;
+    case 'punch': melee(['p']); break;
+    case 'kick': melee(['k']); break;
+    case 'chain': melee(['p']); break;
+    case 'ckick': melee(['k', 1]); break;
+    case 'anti': inp.d = true; inp.p = true; ai.plan = 'wait'; ai.t = 20; break;
+    case 'back': case 'block': mv(-tw); break;
+  }
+  return inp;
+}
+
+/* ---------- round flow ---------- */
+function endRound(winner, msg) {
+  phase = 'ko'; phaseT = 0; lastWinner = winner; roundMsg = msg;
+  if (winner) winner.wins++;
+  sfx.ko();
+}
+function afterKo() {
+  const champ = F.find(f => f.wins >= 2);
+  if (champ) { showMatchOver(champ); phase = 'matchover'; return; }
+  round++; resetRound();
+}
+function showMatchOver(champ) {
+  const ov = document.getElementById('overlay'), box = document.getElementById('menuBox');
+  box.innerHTML = '<h2></h2><p>' + (mode === 1 ? (champ.i === 0 ? '你擊敗了電腦對手' : '電腦贏了這一場') : '玩家' + (champ.i + 1) + ' 獲勝') + '</p><div class="row"><button class="go" id="again">再戰一場（Enter）</button><button id="tomenu">回主選單</button></div>';
+  box.querySelector('h2').textContent = champ.name + ' 獲勝';
+  box.querySelector('#again').onclick = () => startMatch(mode, diff);
+  box.querySelector('#tomenu').onclick = showMenu;
+  ov.hidden = false;
+}
+function showMenu() {
+  phase = 'menu'; paused = false; down.clear(); just.clear();
+  F = [mk(0), mk(1)]; F[0].x = 330; F[1].x = 630; F[1].face = -1; projectiles = []; sparks = [];
+  const box = document.getElementById('menuBox');
+  box.innerHTML = '<h2>街頭擂台</h2><p>選擇模式開始對戰</p><span class="label">單人對戰電腦</span><div class="row"><button class="go" data-m="1" data-d="0">簡單</button><button class="go" data-m="1" data-d="1">普通</button><button class="go" data-m="1" data-d="2">困難</button></div><span class="label">雙人同機</span><div class="row"><button class="go2" data-m="2" data-d="1">雙人對戰</button></div>';
+  box.querySelectorAll('button').forEach(b => b.onclick = () => startMatch(+b.dataset.m, +b.dataset.d));
+  document.getElementById('overlay').hidden = false;
+}
+function togglePause() {
+  if (phase === 'menu' || phase === 'matchover') return;
+  paused = !paused;
+  document.getElementById('pauseBtn').textContent = paused ? '繼續' : '暫停';
+}
+document.getElementById('pauseBtn').onclick = togglePause;
+document.getElementById('menuBtn').onclick = showMenu;
+document.getElementById('muteBtn').onclick = e => { muted = !muted; e.target.textContent = '音效：' + (muted ? '關' : '開'); };
+
+function step() {
+  frame++; phaseT++;
+  if (phase === 'menu' || paused) { just.clear(); return; }
+  if (phase === 'matchover') { just.clear(); }
+  if (hitstop > 0) { hitstop--; return; }
+  const neutral = blank();
+  let i0 = neutral, i1 = neutral;
+  if (phase === 'fight') {
+    i0 = readInput(0); i1 = readInput(1);
+    if (mode === 1) { i0 = merge(i0, i1); i1 = aiInput(F[1], F[0]); }
+  }
+  update(F[0], F[1], i0); update(F[1], F[0], i1);
+  updateProjectiles(); pushApart();
+  just.clear();
+  F.forEach(f => { f.lag = f.lag > f.hp ? Math.max(f.hp, f.lag - 0.35) : f.hp; });
+  if (shake > 0) shake *= 0.82;
+  sparks.forEach(s => s.t++); sparks = sparks.filter(s => s.t < 14);
+
+  if (phase === 'intro') {
+    if (phaseT === 5) sfx.bell();
+    if (phaseT >= 110) { phase = 'fight'; phaseT = 0; }
+  } else if (phase === 'fight') {
+    if (++tickSec >= 60) {
+      tickSec = 0; timer--;
+      if (timer <= 0) {
+        timer = 0;
+        const a = F[0].hp, b = F[1].hp;
+        if (a === b) endRound(null, '平手'); else endRound(a > b ? F[0] : F[1], '時間到');
+      }
+    }
+    const k0 = F[0].state === 'ko', k1 = F[1].state === 'ko';
+    if (k0 || k1) {
+      if (k0 && k1) endRound(null, '雙方倒地');
+      else endRound(k0 ? F[1] : F[0], '擊倒！');
+    }
+  } else if (phase === 'ko') {
+    if (phaseT === 70 && lastWinner && lastWinner.state === 'idle') { lastWinner.state = 'win'; lastWinner.t = 0; }
+    if (phaseT >= 190) afterKo();
+  }
+}
+
+/* ---------- background ---------- */
+const bg = document.createElement('canvas'); bg.width = W; bg.height = H;
+(function buildBG() {
+  const g = bg.getContext('2d');
+  let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const sky = g.createLinearGradient(0, 0, 0, 420);
+  sky.addColorStop(0, '#080b24'); sky.addColorStop(.55, '#2a1f4d'); sky.addColorStop(1, '#a1475a');
+  g.fillStyle = sky; g.fillRect(0, 0, W, 420);
+  g.fillStyle = 'rgba(255,255,255,.7)';
+  for (let i = 0; i < 60; i++) g.fillRect(rnd() * W, rnd() * 220, 1.5, 1.5);
+  g.fillStyle = '#f6e7c1'; g.beginPath(); g.arc(150, 130, 34, 0, 7); g.fill();
+  g.fillStyle = '#d9c796'; g.beginPath(); g.arc(139, 122, 7, 0, 7); g.arc(160, 140, 5, 0, 7); g.fill();
+  /* skyline */
+  let x = -10;
+  while (x < W) {
+    const w = 50 + rnd() * 70, h = 90 + rnd() * 170;
+    g.fillStyle = rnd() < .5 ? '#1a1b3d' : '#22214a';
+    g.fillRect(x, 412 - h, w, h);
+    for (let wy = 412 - h + 10; wy < 400; wy += 14) for (let wx = x + 8; wx < x + w - 8; wx += 12) {
+      if (rnd() < .38) { g.fillStyle = rnd() < .8 ? '#f4c24f' : '#ffe9a8'; g.fillRect(wx, wy, 5, 7); }
+    }
+    x += w + 4;
+  }
+  /* tall tiered tower */
+  const tx = 716, base = 412;
+  g.fillStyle = '#26305c';
+  g.beginPath(); g.moveTo(tx - 24, base); g.lineTo(tx - 20, base - 40); g.lineTo(tx + 20, base - 40); g.lineTo(tx + 24, base); g.fill();
+  for (let s = 0; s < 8; s++) {
+    const y1 = base - 40 - s * 34, y0 = y1 - 32, wb = 16 + (s % 2) * 2;
+    g.fillStyle = s % 2 ? '#2f3d78' : '#37468a';
+    g.beginPath(); g.moveTo(tx - wb, y1); g.lineTo(tx - wb - 10, y0 + 6); g.lineTo(tx - wb - 6, y0); g.lineTo(tx + wb + 6, y0);
+    g.lineTo(tx + wb + 10, y0 + 6); g.lineTo(tx + wb, y1); g.fill();
+    g.fillStyle = '#f4c24f';
+    for (let k = -2; k <= 2; k++) g.fillRect(tx + k * 7 - 1, y0 + 12, 3, 8);
+  }
+  g.fillStyle = '#37468a'; g.fillRect(tx - 12, base - 40 - 8 * 34 - 22, 24, 22);
+  g.fillStyle = '#26305c'; g.beginPath(); g.moveTo(tx - 6, base - 40 - 8 * 34 - 22); g.lineTo(tx, base - 40 - 8 * 34 - 70); g.lineTo(tx + 6, base - 40 - 8 * 34 - 22); g.fill();
+  g.fillStyle = '#ff5a48'; g.beginPath(); g.arc(tx, base - 40 - 8 * 34 - 70, 2.5, 0, 7); g.fill();
+  /* street */
+  const st = g.createLinearGradient(0, 412, 0, H);
+  st.addColorStop(0, '#34293f'); st.addColorStop(1, '#14111f');
+  g.fillStyle = st; g.fillRect(0, 412, W, H - 412);
+  g.fillStyle = '#4c3b50'; g.fillRect(0, 412, W, 6);
+  g.fillStyle = 'rgba(255,255,255,.12)';
+  for (let i = 0; i < 9; i++) g.fillRect(i * 120 + 20, 508, 70, 5);
+  g.strokeStyle = 'rgba(255,255,255,.06)'; g.lineWidth = 1;
+  for (let i = -6; i < 16; i++) { g.beginPath(); g.moveTo(480 + (i - 5) * 20, 418); g.lineTo(480 + (i - 5) * 120, H); g.stroke(); }
+})();
+
+function drawBG() {
+  ctx.drawImage(bg, 0, 0);
+  /* hanging lanterns */
+  ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(0, 78); ctx.quadraticCurveTo(W / 2, 128, W, 78); ctx.stroke();
+  for (let i = 0; i < 9; i++) {
+    const px = 60 + i * 105, py = 78 + 50 * Math.sin(Math.PI * px / W) * 0.9 + 4, sw = Math.sin(frame * .03 + i) * 3;
+    ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + sw, py + 14); ctx.stroke();
+    const gr = ctx.createRadialGradient(px + sw, py + 32, 2, px + sw, py + 32, 30);
+    gr.addColorStop(0, 'rgba(255,170,70,.45)'); gr.addColorStop(1, 'rgba(255,170,70,0)');
+    ctx.fillStyle = gr; ctx.fillRect(px + sw - 32, py, 64, 64);
+    ctx.fillStyle = '#d8332b'; ctx.beginPath(); ctx.ellipse(px + sw, py + 30, 15, 17, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#f4c24f'; ctx.fillRect(px + sw - 7, py + 12, 14, 4); ctx.fillRect(px + sw - 7, py + 44, 14, 4);
+  }
+}
+
+/* ---------- drawing fighters ---------- */
+const lerp = (a, b, p) => [a[0] + (b[0] - a[0]) * p, a[1] + (b[1] - a[1]) * p];
+function ik(a, b, L, axis) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d0 = Math.hypot(dx, dy) || 1, d = Math.min(d0, 2 * L - .5);
+  const hgt = Math.sqrt(Math.max(0, L * L - (d / 2) ** 2));
+  let nx = -dy / d0, ny = dx / d0;
+  if (axis === 'x' ? nx < 0 : ny < 0) { nx = -nx; ny = -ny; }
+  return [a[0] + dx / 2 + nx * hgt, a[1] + dy / 2 + ny * hgt];
+}
+function limb(a, b, w, c) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+function dot(p, r, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill(); }
+
+function pose(f) {
+  const air = f.y < GROUND - 2, bob = Math.sin(frame * .12 + f.i) * 1.5;
+  let hip = [0, -60], sh = [0, -104 + bob], head = [2, -124 + bob];
+  let hF = [24, -98], hB = [16, -92], fF = [16, 0], fB = [-16, 0];
+  if (f.crouch && !air) { hip = [-3, -34]; sh = [3, -70]; head = [8, -90]; fF = [24, 0]; fB = [-16, 0]; hF = [24, -66]; hB = [14, -60]; }
+  if (!air && f.state === 'idle' && Math.abs(f.vx) > .5 && !f.crouch) {
+    const w = Math.sin(f.x * .16), c = Math.cos(f.x * .16);
+    fF = [16 + w * 16, -Math.max(0, c) * 8]; fB = [-16 - w * 16, -Math.max(0, -c) * 8];
+  }
+  if (air) { fF = [22, -34]; fB = [-8, -22]; hip = [0, -66]; sh = [0, -108]; head = [2, -128]; hF = [26, -104]; hB = [18, -96]; }
+  const a = f.atk, tt = f.t;
+  switch (f.state) {
+    case 'hit': sh = [-8, f.crouch ? -70 : -100]; head = [-13, -118]; hF = [6, -80]; hB = [-6, -76]; break;
+    case 'block': if (f.crouch) { hF = [28, -78]; hB = [34, -66]; } else { hF = [26, -112]; hB = [34, -100]; } break;
+    case 'ko': sh = [-4, -102]; head = [-8, -120]; hF = [10, -82]; hB = [-12, -80]; fF = [20, -10]; break;
+    case 'win': hF = [8, -150]; hB = [-10, -146]; head = [2, -126]; break;
+    case 'attack': {
+      let p;
+      if (a.air) p = Math.min(1, tt / Math.max(1, a.st));
+      else if (tt < a.st) p = tt / a.st * .6;
+      else if (tt < a.st + a.ac) p = 1;
+      else p = Math.max(0, 1 - (tt - a.st - a.ac) / a.rc);
+      const k = f.key;
+      if (k === 'punch') { hF = lerp([16, -96], [a.reach - 4, -100], p); sh[0] += p * 5; head[0] += p * 5; }
+      else if (k === 'punch2') { hB = lerp([10, -96], [a.reach - 4, -104], p); hF = [18, -98]; sh[0] += p * 6; head[0] += p * 6; }
+      else if (k === 'punch3') { hF = lerp([-4, -112], [a.reach - 2, -100], p); sh[0] += p * 9; head[0] += p * 9; hip[0] += p * 3; fF = [28, 0]; fB = [-22, 0]; }
+      else if (k === 'spin') { fF = lerp([14, 0], [a.reach - 4, -92], p); sh[0] -= p * 9; head[0] -= p * 9; hF = [4, -108]; hB = [-8, -96]; }
+      else if (k === 'kick') { fF = lerp([14, 0], [a.reach - 6, -76], p); sh[0] -= p * 6; head[0] -= p * 6; hF = [10, -104]; hB = [0, -100]; }
+      else if (k === 'cpunch') { hF = lerp([20, -66], [34, -142], p); sh = [3 + p * 4, -70 - p * 12]; head = [8 + p * 4, -90 - p * 12]; }
+      else if (k === 'ckick') { fF = lerp([22, 0], [a.reach - 4, -12], p); }
+      else if (k === 'apunch') { hF = lerp([20, -100], [a.reach, -72], p); }
+      else if (k === 'akick') { fF = lerp([22, -34], [a.reach, -34], p); }
+      else if (k === 'fire') { hF = lerp([6, -96], [42, -98], p); hB = lerp([0, -90], [36, -94], p); fF = [26, 0]; fB = [-24, 0]; sh[0] += p * 6; head[0] += p * 6; }
+    }
+  }
+  return { hip, sh, head, hF, hB, fF, fB };
+}
+
+function drawFighter(f) {
+  const P = pose(f);
+  const air = f.y < GROUND - 2, sc = Math.max(.4, 1 - (GROUND - f.y) / 240);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.38)'; ctx.beginPath(); ctx.ellipse(f.x, GROUND + 3, 36 * sc, 8 * sc, 0, 0, 7); ctx.fill();
+  ctx.translate(f.x, f.y); ctx.scale(f.face, 1);
+  if (f.state === 'ko') { const r = Math.min(1, f.koT / 10); ctx.translate(0, -9 * r); ctx.rotate(-r * Math.PI / 2); }
+  const hip = P.hip, sh = [P.sh[0], P.sh[1] + 4];
+  const kB = ik(hip, P.fB, 33, 'x'), kF = ik(hip, P.fF, 33, 'x');
+  const eB = ik(sh, P.hB, 24, 'y'), eF = ik(sh, P.hF, 24, 'y');
+  /* back limbs */
+  limb(hip, kB, 15, f.pants); limb(kB, P.fB, 13, f.pants); dot([P.fB[0] + 4, P.fB[1] - 2], 7.5, '#14121c');
+  limb(sh, eB, 11, f.giDark); limb(eB, P.hB, 10, f.giDark); dot(P.hB, 6, f.skin);
+  /* torso */
+  limb(hip, sh, 28, f.gi);
+  limb([hip[0] - 14, hip[1] - 2], [hip[0] + 14, hip[1] - 2], 7, f.belt);
+  limb([sh[0] - 6, sh[1] - 6], [hip[0] + 4, hip[1] - 22], 5, f.giDark);
+  /* head */
+  const hd = P.head;
+  const tail = Math.sin(frame * .3) * 3;
+  if (f.i === 0) { limb([hd[0] - 10, hd[1] - 3], [hd[0] - 28 + tail, hd[1] + 3 + tail], 5, '#f3ecdd'); limb([hd[0] - 10, hd[1] - 3], [hd[0] - 26 - tail, hd[1] + 10], 5, '#f3ecdd'); }
+  else { limb([hd[0] - 8, hd[1] - 12], [hd[0] - 28 + tail, hd[1] + 6 + tail], 8, f.hair); }
+  dot(hd, 13.5, f.skin);
+  ctx.fillStyle = f.hair; ctx.beginPath(); ctx.arc(hd[0], hd[1], 14, Math.PI * 1.02, Math.PI * 1.98); ctx.lineTo(hd[0] + 2, hd[1] - 6); ctx.fill();
+  if (f.i === 0) { ctx.fillStyle = '#f3ecdd'; ctx.fillRect(hd[0] - 14, hd[1] - 9, 28, 5); }
+  ctx.fillStyle = f.state === 'hit' || f.state === 'ko' ? '#fff' : '#14121c';
+  ctx.fillRect(hd[0] + 5, hd[1] - 2, 3, f.state === 'hit' || f.state === 'ko' ? 1.5 : 4);
+  /* front limbs */
+  limb(hip, kF, 16, f.pants); limb(kF, P.fF, 14, f.pants); dot([P.fF[0] + 4, P.fF[1] - 2], 8, '#14121c');
+  limb(sh, eF, 12, f.gi); limb(eF, P.hF, 11, f.gi); dot(P.hF, 6.5, f.skin);
+  ctx.restore();
+}
+
+function drawSpark(s) {
+  const p = s.t / 14, r = (s.big ? 46 : 30) * (0.4 + p), a = 1 - p;
+  ctx.save(); ctx.translate(s.x, s.y); ctx.globalAlpha = a;
+  if (s.block) {
+    ctx.strokeStyle = '#8fd8ff'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, r * .7, 0, 7); ctx.stroke();
+  } else {
+    ctx.fillStyle = s.big ? '#ffd45a' : '#fff6cf';
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) { const ang = i * Math.PI / 8, rr = i % 2 ? r * .45 : r; ctx.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr); }
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawProjectile(p) {
+  const t = p.age;
+  for (let i = 4; i >= 1; i--) {
+    ctx.globalAlpha = .12 * (5 - i); ctx.fillStyle = '#ff8a3d';
+    ctx.beginPath(); ctx.arc(p.x - Math.sign(p.vx) * i * 10, p.y, 17 - i * 2, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const g = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 26);
+  g.addColorStop(0, '#fff'); g.addColorStop(.35, '#ffd45a'); g.addColorStop(.75, '#ff6a2e'); g.addColorStop(1, 'rgba(255,90,40,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, 26 + Math.sin(t * .6) * 2, 0, 7); ctx.fill();
+}
+
+/* ---------- HUD ---------- */
+function text(s, x, y, size, fill, opts = {}) {
+  ctx.save();
+  ctx.font = `${opts.w || 900} ${size}px ${opts.f || FONT_UI}`;
+  ctx.textAlign = opts.a || 'center'; ctx.textBaseline = 'middle';
+  if (opts.stroke !== false) { ctx.lineWidth = opts.lw || size / 7; ctx.strokeStyle = opts.sc || '#12081c'; ctx.lineJoin = 'round'; ctx.strokeText(s, x, y); }
+  ctx.fillStyle = fill; ctx.fillText(s, x, y); ctx.restore();
+}
+function bar(x, w, f, rightAnchored) {
+  const y = 20, h = 26, wf = w * f.hp / 100, wl = w * f.lag / 100;
+  ctx.fillStyle = 'rgba(8,8,20,.8)'; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+  ctx.fillStyle = '#6b1d1d'; ctx.fillRect(x, y, w, h);
+  const bx = rightAnchored ? x + w - wl : x, bx2 = rightAnchored ? x + w - wf : x;
+  ctx.fillStyle = '#f2e27a'; ctx.fillRect(bx, y, wl, h);
+  const hg = ctx.createLinearGradient(0, y, 0, y + h);
+  hg.addColorStop(0, f.hp > 30 ? '#ffe45a' : '#ff6a4a'); hg.addColorStop(1, f.hp > 30 ? '#e0a21a' : '#c62c1e');
+  ctx.fillStyle = hg; ctx.fillRect(bx2, y, wf, h);
+  ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(bx2, y, wf, 6);
+  ctx.strokeStyle = '#f3ecdd'; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
+}
+function drawHUD() {
+  bar(40, 380, F[0], true); bar(540, 380, F[1], false);
+  const n0 = mode === 1 ? F[0].name + '（你）' : '1P ' + F[0].name, n1 = mode === 1 ? 'CPU ' + F[1].name : '2P ' + F[1].name;
+  text(n0, 42, 66, 18, '#f3ecdd', { a: 'left' }); text(n1, 918, 66, 18, '#f3ecdd', { a: 'right' });
+  for (let i = 0; i < 2; i++) for (let k = 0; k < 2; k++) {
+    const cx = i ? 918 - 100 - k * 22 : 42 + 100 + k * 22;
+    ctx.beginPath(); ctx.arc(i ? cx : cx + 0, 66, 7, 0, 7);
+    ctx.fillStyle = k < F[i].wins ? '#f4c24f' : 'rgba(0,0,0,.5)'; ctx.fill();
+    ctx.strokeStyle = '#f3ecdd'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(8,8,20,.85)'; ctx.fillRect(440, 14, 80, 42);
+  ctx.strokeStyle = '#f3ecdd'; ctx.lineWidth = 2; ctx.strokeRect(440, 14, 80, 42);
+  text(String(timer).padStart(2, '0'), 480, 36, 32, timer <= 10 ? '#ff6a4a' : '#f3ecdd', { f: FONT_NUM, w: 700, stroke: false });
+  F.forEach((f, i) => {
+    if (f.combo >= 2 && f.comboT > 0) {
+      const x = i ? 818 : 142;
+      text(f.combo + ' 連擊', i ? 160 : 800, 150, 30, '#ffd45a', { a: 'center' });
+    }
+  });
+}
+function drawBanner() {
+  let s = '', sub = '', k = 1;
+  if (phase === 'intro') {
+    if (phaseT < 70) { s = '第 ' + round + ' 回合'; k = Math.min(1, phaseT / 8); }
+    else { s = '開打！'; k = 1 + Math.max(0, (80 - phaseT)) * .03; }
+  } else if (phase === 'fight' && phaseT < 30) { s = '開打！'; k = 1; }
+  else if (phase === 'ko' && phaseT > 8) { s = roundMsg; k = Math.min(1, (phaseT - 8) / 8); }
+  if (!s) return;
+  ctx.save(); ctx.translate(W / 2, 250); ctx.scale(k, k);
+  text(s, 0, 0, 84, s === '開打！' ? '#ff5a48' : '#f4c24f', { lw: 12 });
+  ctx.restore();
+}
+
+function draw() {
+  ctx.save();
+  if (shake > .5) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+  drawBG();
+  const order = F.slice().sort((a, b) => (a.state === 'ko') - (b.state === 'ko') || a.i - b.i);
+  order.forEach(drawFighter);
+  projectiles.forEach(drawProjectile);
+  sparks.forEach(drawSpark);
+  ctx.restore();
+  if (phase !== 'menu') { drawHUD(); drawBanner(); }
+  if (paused) {
+    ctx.fillStyle = 'rgba(8,9,22,.6)'; ctx.fillRect(0, 0, W, H);
+    text('暫停', W / 2, H / 2, 72, '#f3ecdd');
+  }
+}
+
+/* ---------- loop ---------- */
+let last = performance.now(), acc = 0;
+function loop(now) {
+  const slow = phase === 'ko' && phaseT < 60 ? 2.2 : 1;
+  acc += Math.min(100, now - last) / slow; last = now;
+  while (acc >= 1000 / 60) { step(); acc -= 1000 / 60; }
+  draw();
+  requestAnimationFrame(loop);
+}
+window.__game = { startMatch, get state() { return { phase, F, frame, timer }; }, down, just };
+showMenu();
+requestAnimationFrame(loop);
+})();
+</script>
